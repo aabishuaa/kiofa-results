@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tracking Performance Analysis Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 40px;
+            font-size: 2.5em;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .graph-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(600px, 1fr));
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        .graph-container {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .graph-container:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.12);
+        }
+
+        .graph-title {
+            font-size: 1.4em;
+            font-weight: 600;
+            color: #2c3e50;
+            margin-bottom: 15px;
+            text-align: center;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 400px;
+            margin-bottom: 20px;
+        }
+
+        .insight-box {
+            background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+            font-size: 0.9em;
+            color: #495057;
+        }
+
+        .method-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 15px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #f8f9fa;
+            padding: 8px 12px;
+            border-radius: 20px;
+            font-size: 0.85em;
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        @media (max-width: 768px) {
+            .graph-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .container {
+                padding: 20px;
+            }
+
+            h1 {
+                font-size: 2em;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>Tracking Performance Analysis Dashboard</h1>
+
+        <div class="graph-grid">
+            <!-- Graph 1: Patch Tracker Performance -->
+            <div class="graph-container">
+                <div class="graph-title">Patch Tracker: Size vs Performance Tradeoff</div>
+                <div class="chart-wrapper">
+                    <canvas id="patchChart"></canvas>
+                </div>
+                <div class="insight-box">
+                    <strong>Key Insight:</strong> Larger patches provide better accuracy but require more processing
+                    time. PatchMFT768 offers the best accuracy-speed balance.
+                </div>
+            </div>
+
+            <!-- Graph 2: Shrink Tracker Performance -->
+            <div class="graph-container">
+                <div class="graph-title">Scaled Tracker: Scale Factor vs Performance</div>
+                <div class="chart-wrapper">
+                    <canvas id="shrinkChart"></canvas>
+                </div>
+                <div class="insight-box">
+                    <strong>Key Insight:</strong> Higher scale factors dramatically improve accuracy but exponentially
+                    increase processing time.
+                </div>
+            </div>
+
+            <!-- Graph 3: Method Comparison -->
+            <div class="graph-container full-width">
+                <div class="graph-title">All Methods: Accuracy vs Runtime Comparison</div>
+                <div class="chart-wrapper">
+                    <canvas id="comparisonChart"></canvas>
+                </div>
+                <div class="method-legend" id="methodLegend"></div>
+                <div class="insight-box">
+                    <strong>Key Insight:</strong> MFT provides the best accuracy-speed ratio, while Patch Trackers offer
+                    good speed improvements with moderate accuracy loss.
+                </div>
+            </div>
+
+            <!-- Graph 4: Efficiency Frontier -->
+            <div class="graph-container full-width">
+                <div class="graph-title">Efficiency Frontier: Speed Improvement vs Accuracy Loss</div>
+                <div class="chart-wrapper">
+                    <canvas id="frontierChart"></canvas>
+                </div>
+                <div class="insight-box">
+                    <strong>Key Insight:</strong> The efficiency frontier shows which methods provide the best
+                    tradeoffs. Methods closer to the bottom-left corner are more efficient.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Data from the images
+        const patchData = {
+            sizes: [512, 640, 768, 960],
+            mee: [48.77, 43.27, 38.86, 36.62],
+            runtime: [9.57, 9.55, 10.12, 11.08], // converted to minutes
+            accuracy: [50.36, 55.16, 58.39, 59.64]
+        };
+
+        const shrinkData = {
+            scales: [0.15, 0.20, 0.25, 0.30, 0.35, 0.40],
+            accuracy: [62.34, 67.94, 71.41, 72.98, 74.84, 75.24],
+            runtime: [19.17, 21.17, 27.17, 30.17, 36.98, 43.17] // converted to minutes
+        };
+
+        const allMethods = [
+            { name: 'MFT', accuracy: 77.63, runtime: 59.92, type: 'baseline' },
+            { name: 'CoTracker3', accuracy: 31.21, runtime: 12.95, type: 'baseline' },
+            { name: 'SuperPointGlue', accuracy: 28.91, runtime: 12.58, type: 'baseline' },
+            { name: 'RAFT', accuracy: 42.34, runtime: 15.08, type: 'baseline' },
+            { name: 'PatchMFT512', accuracy: 50.36, runtime: 9.57, type: 'patch' },
+            { name: 'PatchMFT640', accuracy: 55.16, runtime: 9.55, type: 'patch' },
+            { name: 'PatchMFT768', accuracy: 58.39, runtime: 10.12, type: 'patch' },
+            { name: 'PatchMFT960', accuracy: 59.64, runtime: 11.08, type: 'patch' },
+            { name: 'Shrink0.15', accuracy: 62.34, runtime: 19.17, type: 'shrink' },
+            { name: 'Shrink0.25', accuracy: 71.41, runtime: 27.17, type: 'shrink' },
+            { name: 'Shrink0.40', accuracy: 75.24, runtime: 43.17, type: 'shrink' }
+        ];
+
+        // Color schemes
+        const colors = {
+            patch: '#e74c3c',
+            shrink: '#3498db',
+            baseline: '#2ecc71',
+            runtime: '#f39c12',
+            accuracy: '#9b59b6'
+        };
+
+        // Chart configurations
+        const chartConfig = {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: {
+                        usePointStyle: true,
+                        padding: 20
+                    }
+                }
+            }
+        };
+
+        // Graph 1: Patch Tracker Performance
+        const patchCtx = document.getElementById('patchChart').getContext('2d');
+        new Chart(patchCtx, {
+            type: 'line',
+            data: {
+                labels: patchData.sizes,
+                datasets: [{
+                    label: 'Mean Endpoint Error (px)',
+                    data: patchData.mee,
+                    borderColor: colors.patch,
+                    backgroundColor: colors.patch + '20',
+                    yAxisID: 'y',
+                    tension: 0.4,
+                    pointRadius: 6,
+                    pointHoverRadius: 8
+                }, {
+                    label: 'Runtime (minutes)',
+                    data: patchData.runtime,
+                    borderColor: colors.runtime,
+                    backgroundColor: colors.runtime + '20',
+                    yAxisID: 'y1',
+                    tension: 0.4,
+                    pointRadius: 6,
+                    pointHoverRadius: 8
+                }]
+            },
+            options: {
+                ...chartConfig,
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Patch Size (pixels)'
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    },
+                    y: {
+                        type: 'linear',
+                        display: true,
+                        position: 'left',
+                        title: {
+                            display: true,
+                            text: 'Mean Endpoint Error (px)'
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    },
+                    y1: {
+                        type: 'linear',
+                        display: true,
+                        position: 'right',
+                        title: {
+                            display: true,
+                            text: 'Runtime (minutes)'
+                        },
+                        grid: {
+                            drawOnChartArea: false,
+                        }
+                    }
+                }
+            }
+        });
+
+        // Graph 2: Shrink Tracker Performance
+        const shrinkCtx = document.getElementById('shrinkChart').getContext('2d');
+        new Chart(shrinkCtx, {
+            type: 'line',
+            data: {
+                labels: shrinkData.scales,
+                datasets: [{
+                    label: 'Accuracy (%)',
+                    data: shrinkData.accuracy,
+                    borderColor: colors.accuracy,
+                    backgroundColor: colors.accuracy + '20',
+                    yAxisID: 'y',
+                    tension: 0.4,
+                    pointRadius: 6,
+                    pointHoverRadius: 8
+                }, {
+                    label: 'Runtime (minutes)',
+                    data: shrinkData.runtime,
+                    borderColor: colors.runtime,
+                    backgroundColor: colors.runtime + '20',
+                    yAxisID: 'y1',
+                    tension: 0.4,
+                    pointRadius: 6,
+                    pointHoverRadius: 8
+                }]
+            },
+            options: {
+                ...chartConfig,
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Scale Factor'
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    },
+                    y: {
+                        type: 'linear',
+                        display: true,
+                        position: 'left',
+                        title: {
+                            display: true,
+                            text: 'Accuracy (%)'
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    },
+                    y1: {
+                        type: 'linear',
+                        display: true,
+                        position: 'right',
+                        title: {
+                            display: true,
+                            text: 'Runtime (minutes)'
+                        },
+                        grid: {
+                            drawOnChartArea: false,
+                        }
+                    }
+                }
+            }
+        });
+
+        // Graph 3: Method Comparison
+        const comparisonCtx = document.getElementById('comparisonChart').getContext('2d');
+        new Chart(comparisonCtx, {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Baseline Methods',
+                    data: allMethods.filter(m => m.type === 'baseline').map(m => ({ x: m.runtime, y: m.accuracy, label: m.name })),
+                    backgroundColor: colors.baseline,
+                    borderColor: colors.baseline,
+                    pointRadius: 8,
+                    pointHoverRadius: 10
+                }, {
+                    label: 'Patch Trackers',
+                    data: allMethods.filter(m => m.type === 'patch').map(m => ({ x: m.runtime, y: m.accuracy, label: m.name })),
+                    backgroundColor: colors.patch,
+                    borderColor: colors.patch,
+                    pointRadius: 8,
+                    pointHoverRadius: 10
+                }, {
+                    label: 'Shrink Trackers',
+                    data: allMethods.filter(m => m.type === 'shrink').map(m => ({ x: m.runtime, y: m.accuracy, label: m.name })),
+                    backgroundColor: colors.shrink,
+                    borderColor: colors.shrink,
+                    pointRadius: 8,
+                    pointHoverRadius: 10
+                }]
+            },
+            options: {
+                ...chartConfig,
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Runtime (minutes)'
+                        },
+                        type: 'logarithmic',
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    },
+                    y: {
+                        title: {
+                            display: true,
+                            text: 'Average Accuracy (%)'
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    }
+                },
+                plugins: {
+                    ...chartConfig.plugins,
+                    tooltip: {
+                        callbacks: {
+                            label: function (context) {
+                                return context.raw.label + ': ' + context.raw.y.toFixed(1) + '% accuracy, ' + context.raw.x.toFixed(1) + 'min runtime';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        // Graph 4: Efficiency Frontier
+        const frontierCtx = document.getElementById('frontierChart').getContext('2d');
+        const mftBaseline = allMethods.find(m => m.name === 'MFT');
+        const efficiencyData = allMethods.map(m => ({
+            x: mftBaseline.runtime / m.runtime, // Speed improvement factor
+            y: ((mftBaseline.accuracy - m.accuracy) / mftBaseline.accuracy) * 100, // Accuracy loss %
+            label: m.name,
+            type: m.type
+        }));
+
+        new Chart(frontierCtx, {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Baseline Methods',
+                    data: efficiencyData.filter(m => m.type === 'baseline'),
+                    backgroundColor: colors.baseline,
+                    borderColor: colors.baseline,
+                    pointRadius: 8,
+                    pointHoverRadius: 10
+                }, {
+                    label: 'Patch Trackers',
+                    data: efficiencyData.filter(m => m.type === 'patch'),
+                    backgroundColor: colors.patch,
+                    borderColor: colors.patch,
+                    pointRadius: 8,
+                    pointHoverRadius: 10
+                }, {
+                    label: 'Shrink Trackers',
+                    data: efficiencyData.filter(m => m.type === 'shrink'),
+                    backgroundColor: colors.shrink,
+                    borderColor: colors.shrink,
+                    pointRadius: 8,
+                    pointHoverRadius: 10
+                }]
+            },
+            options: {
+                ...chartConfig,
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Speed Improvement Factor (vs MFT)'
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    },
+                    y: {
+                        title: {
+                            display: true,
+                            text: 'Accuracy Loss (% vs MFT)'
+                        },
+                        grid: {
+                            color: 'rgba(0,0,0,0.1)'
+                        }
+                    }
+                },
+                plugins: {
+                    ...chartConfig.plugins,
+                    tooltip: {
+                        callbacks: {
+                            label: function (context) {
+                                return context.raw.label + ': ' + context.raw.x.toFixed(2) + 'x faster, ' + context.raw.y.toFixed(1) + '% accuracy loss';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        // Add method legend
+        const legendContainer = document.getElementById('methodLegend');
+        const methodTypes = {
+            'Baseline Methods': colors.baseline,
+            'Patch Trackers': colors.patch,
+            'Shrink Trackers': colors.shrink
+        };
+
+        Object.entries(methodTypes).forEach(([name, color]) => {
+            const item = document.createElement('div');
+            item.className = 'legend-item';
+            item.innerHTML = `
+                <div class="legend-color" style="background-color: ${color}"></div>
+                <span>${name}</span>
+            `;
+            legendContainer.appendChild(item);
+        });
+    </script>
+</body>
+
+</html>
