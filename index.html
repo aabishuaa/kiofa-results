@@ -54,6 +54,7 @@
         .graph-container:hover {
             transform: translateY(-5px);
             box-shadow: 0 15px 35px rgba(0, 0, 0, 0.12);
+            cursor: pointer;
         }
 
         .graph-title {
@@ -110,6 +111,111 @@
             grid-column: 1 / -1;
         }
 
+        /* Fullscreen Modal Styles */
+        .fullscreen-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: rgba(0, 0, 0, 0.95);
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(10px);
+            animation: fadeIn 0.3s ease;
+        }
+
+        .fullscreen-overlay.active {
+            display: flex;
+        }
+
+        .fullscreen-content {
+            width: 95vw;
+            height: 95vh;
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            position: relative;
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5);
+            animation: scaleIn 0.3s ease;
+        }
+
+        .fullscreen-close {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            z-index: 10000;
+        }
+
+        .fullscreen-close:hover {
+            transform: scale(1.1);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .fullscreen-graph-title {
+            font-size: 2em;
+            font-weight: 600;
+            color: #2c3e50;
+            margin-bottom: 20px;
+            text-align: center;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .fullscreen-chart-wrapper {
+            height: calc(100% - 150px);
+            position: relative;
+        }
+
+        .fullscreen-insight {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 1em;
+            color: #495057;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+            to {
+                opacity: 1;
+            }
+        }
+
+        @keyframes scaleIn {
+            from {
+                transform: scale(0.9);
+                opacity: 0;
+            }
+            to {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
         @media (max-width: 768px) {
             .graph-grid {
                 grid-template-columns: 1fr;
@@ -121,6 +227,17 @@
 
             h1 {
                 font-size: 2em;
+            }
+
+            .fullscreen-content {
+                width: 100vw;
+                height: 100vh;
+                border-radius: 0;
+                padding: 20px;
+            }
+
+            .fullscreen-graph-title {
+                font-size: 1.5em;
             }
         }
     </style>
@@ -179,6 +296,18 @@
                     tradeoffs. Methods closer to the bottom-left corner are more efficient.
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- Fullscreen Overlay -->
+    <div class="fullscreen-overlay" id="fullscreenOverlay">
+        <div class="fullscreen-content" id="fullscreenContent">
+            <button class="fullscreen-close" id="closeFullscreen">×</button>
+            <div class="fullscreen-graph-title" id="fullscreenTitle"></div>
+            <div class="fullscreen-chart-wrapper">
+                <canvas id="fullscreenCanvas"></canvas>
+            </div>
+            <div class="fullscreen-insight" id="fullscreenInsight"></div>
         </div>
     </div>
 
@@ -518,6 +647,375 @@
                 <span>${name}</span>
             `;
             legendContainer.appendChild(item);
+        });
+
+        // Fullscreen functionality
+        let fullscreenChart = null;
+        const fullscreenOverlay = document.getElementById('fullscreenOverlay');
+        const fullscreenContent = document.getElementById('fullscreenContent');
+        const fullscreenCanvas = document.getElementById('fullscreenCanvas');
+        const fullscreenTitle = document.getElementById('fullscreenTitle');
+        const fullscreenInsight = document.getElementById('fullscreenInsight');
+        const closeButton = document.getElementById('closeFullscreen');
+
+        // Chart configurations for fullscreen
+        const chartConfigs = {
+            'patchChart': {
+                title: 'Patch Tracker: Size vs Performance Tradeoff',
+                insight: '<strong>Key Insight:</strong> Larger patches provide better accuracy but require more processing time. PatchMFT768 offers the best accuracy-speed balance.',
+                config: {
+                    type: 'line',
+                    data: {
+                        labels: patchData.sizes,
+                        datasets: [{
+                            label: 'Mean Endpoint Error (px)',
+                            data: patchData.mee,
+                            borderColor: colors.patch,
+                            backgroundColor: colors.patch + '20',
+                            yAxisID: 'y',
+                            tension: 0.4,
+                            pointRadius: 6,
+                            pointHoverRadius: 8
+                        }, {
+                            label: 'Runtime (minutes)',
+                            data: patchData.runtime,
+                            borderColor: colors.runtime,
+                            backgroundColor: colors.runtime + '20',
+                            yAxisID: 'y1',
+                            tension: 0.4,
+                            pointRadius: 6,
+                            pointHoverRadius: 8
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'top',
+                                labels: {
+                                    usePointStyle: true,
+                                    padding: 20,
+                                    font: { size: 14 }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                title: {
+                                    display: true,
+                                    text: 'Patch Size (pixels)',
+                                    font: { size: 14 }
+                                },
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            },
+                            y: {
+                                type: 'linear',
+                                display: true,
+                                position: 'left',
+                                title: {
+                                    display: true,
+                                    text: 'Mean Endpoint Error (px)',
+                                    font: { size: 14 }
+                                },
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            },
+                            y1: {
+                                type: 'linear',
+                                display: true,
+                                position: 'right',
+                                title: {
+                                    display: true,
+                                    text: 'Runtime (minutes)',
+                                    font: { size: 14 }
+                                },
+                                grid: { drawOnChartArea: false }
+                            }
+                        }
+                    }
+                }
+            },
+            'shrinkChart': {
+                title: 'Scaled Tracker: Scale Factor vs Performance',
+                insight: '<strong>Key Insight:</strong> Higher scale factors dramatically improve accuracy but exponentially increase processing time.',
+                config: {
+                    type: 'line',
+                    data: {
+                        labels: shrinkData.scales,
+                        datasets: [{
+                            label: 'Accuracy (%)',
+                            data: shrinkData.accuracy,
+                            borderColor: colors.accuracy,
+                            backgroundColor: colors.accuracy + '20',
+                            yAxisID: 'y',
+                            tension: 0.4,
+                            pointRadius: 6,
+                            pointHoverRadius: 8
+                        }, {
+                            label: 'Runtime (minutes)',
+                            data: shrinkData.runtime,
+                            borderColor: colors.runtime,
+                            backgroundColor: colors.runtime + '20',
+                            yAxisID: 'y1',
+                            tension: 0.4,
+                            pointRadius: 6,
+                            pointHoverRadius: 8
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'top',
+                                labels: {
+                                    usePointStyle: true,
+                                    padding: 20,
+                                    font: { size: 14 }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                title: {
+                                    display: true,
+                                    text: 'Scale Factor',
+                                    font: { size: 14 }
+                                },
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            },
+                            y: {
+                                type: 'linear',
+                                display: true,
+                                position: 'left',
+                                title: {
+                                    display: true,
+                                    text: 'Accuracy (%)',
+                                    font: { size: 14 }
+                                },
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            },
+                            y1: {
+                                type: 'linear',
+                                display: true,
+                                position: 'right',
+                                title: {
+                                    display: true,
+                                    text: 'Runtime (minutes)',
+                                    font: { size: 14 }
+                                },
+                                grid: { drawOnChartArea: false }
+                            }
+                        }
+                    }
+                }
+            },
+            'comparisonChart': {
+                title: 'All Methods: Accuracy vs Runtime Comparison',
+                insight: '<strong>Key Insight:</strong> MFT provides the best accuracy-speed ratio, while Patch Trackers offer good speed improvements with moderate accuracy loss.',
+                config: {
+                    type: 'scatter',
+                    data: {
+                        datasets: [{
+                            label: 'Baseline Methods',
+                            data: allMethods.filter(m => m.type === 'baseline').map(m => ({ x: m.runtime, y: m.accuracy, label: m.name })),
+                            backgroundColor: colors.baseline,
+                            borderColor: colors.baseline,
+                            pointRadius: 8,
+                            pointHoverRadius: 10
+                        }, {
+                            label: 'Patch Trackers',
+                            data: allMethods.filter(m => m.type === 'patch').map(m => ({ x: m.runtime, y: m.accuracy, label: m.name })),
+                            backgroundColor: colors.patch,
+                            borderColor: colors.patch,
+                            pointRadius: 8,
+                            pointHoverRadius: 10
+                        }, {
+                            label: 'Shrink Trackers',
+                            data: allMethods.filter(m => m.type === 'shrink').map(m => ({ x: m.runtime, y: m.accuracy, label: m.name })),
+                            backgroundColor: colors.shrink,
+                            borderColor: colors.shrink,
+                            pointRadius: 8,
+                            pointHoverRadius: 10
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'top',
+                                labels: {
+                                    usePointStyle: true,
+                                    padding: 20,
+                                    font: { size: 14 }
+                                }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function (context) {
+                                        return context.raw.label + ': ' + context.raw.y.toFixed(1) + '% accuracy, ' + context.raw.x.toFixed(1) + 'min runtime';
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                title: {
+                                    display: true,
+                                    text: 'Runtime (minutes)',
+                                    font: { size: 14 }
+                                },
+                                type: 'logarithmic',
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            },
+                            y: {
+                                title: {
+                                    display: true,
+                                    text: 'Average Accuracy (%)',
+                                    font: { size: 14 }
+                                },
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            }
+                        }
+                    }
+                }
+            },
+            'frontierChart': {
+                title: 'Efficiency Frontier: Speed Improvement vs Accuracy Loss',
+                insight: '<strong>Key Insight:</strong> The efficiency frontier shows which methods provide the best tradeoffs. Methods closer to the bottom-left corner are more efficient.',
+                config: {
+                    type: 'scatter',
+                    data: {
+                        datasets: [{
+                            label: 'Baseline Methods',
+                            data: efficiencyData.filter(m => m.type === 'baseline'),
+                            backgroundColor: colors.baseline,
+                            borderColor: colors.baseline,
+                            pointRadius: 8,
+                            pointHoverRadius: 10
+                        }, {
+                            label: 'Patch Trackers',
+                            data: efficiencyData.filter(m => m.type === 'patch'),
+                            backgroundColor: colors.patch,
+                            borderColor: colors.patch,
+                            pointRadius: 8,
+                            pointHoverRadius: 10
+                        }, {
+                            label: 'Shrink Trackers',
+                            data: efficiencyData.filter(m => m.type === 'shrink'),
+                            backgroundColor: colors.shrink,
+                            borderColor: colors.shrink,
+                            pointRadius: 8,
+                            pointHoverRadius: 10
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'top',
+                                labels: {
+                                    usePointStyle: true,
+                                    padding: 20,
+                                    font: { size: 14 }
+                                }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function (context) {
+                                        return context.raw.label + ': ' + context.raw.x.toFixed(2) + 'x faster, ' + context.raw.y.toFixed(1) + '% accuracy loss';
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                title: {
+                                    display: true,
+                                    text: 'Speed Improvement Factor (vs MFT)',
+                                    font: { size: 14 }
+                                },
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            },
+                            y: {
+                                title: {
+                                    display: true,
+                                    text: 'Accuracy Loss (% vs MFT)',
+                                    font: { size: 14 }
+                                },
+                                grid: { color: 'rgba(0,0,0,0.1)' }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        function openFullscreen(chartId) {
+            const config = chartConfigs[chartId];
+            if (!config) return;
+
+            // Set title and insight
+            fullscreenTitle.textContent = config.title;
+            fullscreenInsight.innerHTML = config.insight;
+
+            // Destroy previous chart if exists
+            if (fullscreenChart) {
+                fullscreenChart.destroy();
+            }
+
+            // Create new chart
+            const ctx = fullscreenCanvas.getContext('2d');
+            fullscreenChart = new Chart(ctx, config.config);
+
+            // Show overlay
+            fullscreenOverlay.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeFullscreen() {
+            fullscreenOverlay.classList.remove('active');
+            document.body.style.overflow = '';
+
+            // Destroy chart to free memory
+            if (fullscreenChart) {
+                fullscreenChart.destroy();
+                fullscreenChart = null;
+            }
+        }
+
+        // Add click listeners to all graph containers
+        document.querySelectorAll('.graph-container').forEach((container, index) => {
+            const canvas = container.querySelector('canvas');
+            const chartId = canvas.id;
+
+            container.addEventListener('click', (e) => {
+                // Don't open if clicking on a legend or other interactive element
+                if (e.target.closest('.method-legend')) return;
+                openFullscreen(chartId);
+            });
+        });
+
+        // Close button click
+        closeButton.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeFullscreen();
+        });
+
+        // Click overlay to close (but not the content)
+        fullscreenOverlay.addEventListener('click', (e) => {
+            if (e.target === fullscreenOverlay) {
+                closeFullscreen();
+            }
+        });
+
+        // ESC key to close
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && fullscreenOverlay.classList.contains('active')) {
+                closeFullscreen();
+            }
         });
     </script>
 </body>
